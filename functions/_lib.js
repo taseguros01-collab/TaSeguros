@@ -21,7 +21,7 @@ function b64(bytes) { let s = ''; for (const b of bytes) s += String.fromCharCod
 function unb64(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
 async function hmac(value, secret) { const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign','verify']); return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(value))); }
 export async function makeSession(secret, user) {
-  const payload = b64(encoder.encode(JSON.stringify({ exp: Math.floor(Date.now()/1000) + SESSION_SECONDS, sub: user.id, username: user.username, name: user.name, role: user.role })));
+  const payload = b64(encoder.encode(JSON.stringify({ exp: Math.floor(Date.now()/1000) + SESSION_SECONDS, sub: user.id, username: user.username, name: user.name, role: user.role, version: Number(user.session_version || 0) })));
   return `${payload}.${b64(await hmac(payload, secret))}`;
 }
 export async function getSession(request, secret) {
@@ -37,7 +37,7 @@ export async function getSession(request, secret) {
     if (!await crypto.subtle.verify('HMAC', key, unb64(signature), encoder.encode(payload))) return null;
     const data = JSON.parse(new TextDecoder().decode(unb64(payload)));
     if (!data.sub || !['admin','seller'].includes(data.role) || data.exp <= Math.floor(Date.now()/1000)) return null;
-    return { id: data.sub, username: data.username, name: data.name, role: data.role };
+    return { id: data.sub, username: data.username, name: data.name, role: data.role, version: Number(data.version || 0) };
   } catch { return null; }
 }
 export async function hasSession(request, secret) { return !!(await getSession(request, secret)); }
