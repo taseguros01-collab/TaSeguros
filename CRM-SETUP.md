@@ -31,7 +31,7 @@ O caminho de entrada será `https://taseguros.com.br/gestao/`. O formulário pú
 - O CRM não usa dados de demonstração nem grava leads no navegador.
 - Leads públicos entram como “Novo pedido” e guardam o consentimento e a origem `site`.
 - No primeiro acesso, entre com usuário `admin` e o valor atual de `CRM_PASSWORD`. O CRM cria a conta de gestão no banco; depois desse primeiro login, a senha é validada pelo hash armazenado no D1.
-- A gestão cadastra vendedores em **Equipe**, definindo nome, usuário e uma senha inicial de pelo menos 12 caracteres. Cada vendedor vê e atualiza somente leads atribuídos a ele. A gestão vê todos, atribui leads e pode suspender acessos ou redefinir senhas. A sessão expira em 12 horas e o sistema bloqueia imediatamente contas desativadas.
+- A gestão cadastra vendedores em **Equipe**, definindo nome, usuário e uma senha inicial de pelo menos 8 caracteres. Cada vendedor vê e atualiza somente leads atribuídos a ele. A gestão vê todos, atribui leads e pode suspender acessos ou redefinir senhas. A sessão expira em 12 horas e o sistema bloqueia imediatamente contas desativadas.
 - Leads que chegam pelo formulário público ficam sem responsável até a gestão atribuí-los.
 - O banco guarda apenas os dados informados no formulário ou pela equipe. A tela permite editar e excluir solicitações.
 - O limite inicial é de 8 envios por hora por IP e 8 tentativas de login por 15 minutos. O IP não é salvo em claro; a chave temporária é derivada por HMAC e expira em até 24 horas.

@@ -5,7 +5,7 @@ import { emailAddress, issueEmailLink, consumeEmailLink, mailReady } from './_em
 const admin = user => user?.role === 'admin';
 const cleanUsername = value => String(value || '').trim().toLowerCase();
 const safeUser = user => ({ id: user.id, username: user.username, name: user.name, role: user.role, active: Boolean(user.active), email: user.email || '', email_verified: Boolean(user.email_verified), must_change_password: Boolean(user.must_change_password), session_version: Number(user.session_version || 0), created_at: user.created_at });
-const passwordOk = value => typeof value === 'string' && value.length >= 12 && value.length <= 200;
+const passwordOk = value => typeof value === 'string' && value.length >= 8 && value.length <= 200;
 
 async function authenticated(request, env, allowPending = false) {
   const session = await getSession(request, env.SESSION_SECRET);
@@ -69,7 +69,7 @@ async function api({ request, env, params }) {
     if (!await rateLimit(request,env,'email-password',12,900)) return fail('Muitas tentativas. Tente mais tarde.',429);
     try {
       const body=await readJson(request);
-      if (!passwordOk(body.password)) return fail('A senha precisa ter entre 12 e 200 caracteres.');
+      if (!passwordOk(body.password)) return fail('A senha precisa ter entre 8 e 200 caracteres.');
       if (!await consumeEmailLink(env,body.token,body.password)) return fail('Link inválido, expirado ou já utilizado. Solicite outro.',400);
       return json({ok:true},200,{'set-cookie':sessionCookie('',0)});
     } catch { return fail('Não foi possível definir a senha. Tente novamente.'); }
@@ -82,7 +82,7 @@ async function api({ request, env, params }) {
     if (!await rateLimit(request, env, 'change-password:'+user.id, 8, 900)) return fail('Muitas tentativas. Aguarde 15 minutos.', 429);
     try {
       const body = await readJson(request);
-      if (!passwordOk(body.new_password)) return fail('A nova senha precisa ter entre 12 e 200 caracteres.');
+      if (!passwordOk(body.new_password)) return fail('A nova senha precisa ter entre 8 e 200 caracteres.');
       if (body.current_password === body.new_password) return fail('Escolha uma senha diferente da atual.');
       const row = await env.DB.prepare('SELECT password_hash FROM users WHERE id=? AND active=1 AND session_version=?').bind(user.id,user.session_version).first();
       if (!row || typeof body.current_password !== 'string' || body.current_password.length > 200 || !await verifyPassword(body.current_password,row.password_hash)) return fail('Senha atual incorreta.', 403);
@@ -196,7 +196,7 @@ async function api({ request, env, params }) {
       const fields = [], values = [];
       if (typeof body.active === 'boolean') { fields.push('active=?','session_version=session_version+1','email_token_hash=NULL','email_token_expiry=NULL','email_token_purpose=NULL'); values.push(body.active ? 1 : 0); }
       if (body.name !== undefined) { const name=String(body.name).trim().slice(0,80); if(name.length<2)return fail('Informe o nome do vendedor.'); fields.push('name=?'); values.push(name); }
-      if (body.password !== undefined) { if(target.email) return fail('Use o fluxo de recuperação por e-mail.'); const password=String(body.password); if(!passwordOk(password))return fail('A senha precisa ter entre 12 e 200 caracteres.'); fields.push('password_hash=?','must_change_password=1','session_version=session_version+1'); values.push(await hashPassword(password)); }
+      if (body.password !== undefined) { if(target.email) return fail('Use o fluxo de recuperação por e-mail.'); const password=String(body.password); if(!passwordOk(password))return fail('A senha precisa ter entre 8 e 200 caracteres.'); fields.push('password_hash=?','must_change_password=1','session_version=session_version+1'); values.push(await hashPassword(password)); }
       if (!fields.length) return fail('Nenhuma alteração informada.');
       values.push(id); await env.DB.prepare(`UPDATE users SET ${fields.join(',')} WHERE id=?`).bind(...values).run();
       const updated=await env.DB.prepare('SELECT id,username,name,role,active,created_at,must_change_password,session_version,email,email_verified FROM users WHERE id=?').bind(id).first();
