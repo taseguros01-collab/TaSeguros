@@ -2,14 +2,14 @@ import { json, fail, readJson, sameOrigin, makeSession, getSession, sessionCooki
 
 const admin = user => user?.role === 'admin';
 const cleanUsername = value => String(value || '').trim().toLowerCase();
-const safeUser = user => ({ id: user.id, username: user.username, name: user.name, role: user.role, active: Boolean(user.active), created_at: user.created_at });
+const safeUser = user => ({ id: user.id, username: user.username, name: user.name, role: user.role, active: Boolean(user.active), must_change_password: Boolean(user.must_change_password), session_version: Number(user.session_version || 0), created_at: user.created_at });
 const passwordOk = value => typeof value === 'string' && value.length >= 12 && value.length <= 200;
 
-async function authenticated(request, env) {
+async function authenticated(request, env, allowPending = false) {
   const session = await getSession(request, env.SESSION_SECRET);
   if (!session) return null;
-  const user = await env.DB.prepare('SELECT id,username,name,role,active FROM users WHERE id=?').bind(session.id).first();
-  return user?.active ? user : null;
+  const user = await env.DB.prepare('SELECT id,username,name,role,active,must_change_password,session_version FROM users WHERE id=?').bind(session.id).first();
+  return user?.active && Number(user.session_version) === session.version && (allowPending || !user.must_change_password) ? user : null;
 }
 async function activeSeller(env, id) {
   if (!id) return true;
@@ -21,7 +21,7 @@ async function api({ request, env, params }) {
   if (!dbRequired(env)) return json({ error: 'CRM ainda não configurado.' }, 503);
 
   if (path === '/api/auth/session' && method === 'GET') {
-    const user = await authenticated(request, env);
+    const user = await authenticated(request, env, true);
     if (!user) return fail('Sessão expirada ou acesso desativado.', 401);
     return json({ authenticated: true, user: safeUser(user) });
   }
@@ -32,20 +32,40 @@ async function api({ request, env, params }) {
     try {
       const body = await readJson(request), username = cleanUsername(body.username), password = String(body.password || '');
       if (!username || !password) return fail('Informe usuário e senha.');
-      let user = await env.DB.prepare('SELECT id,username,name,role,password_hash,active,created_at FROM users WHERE username=? COLLATE NOCASE').bind(username).first();
+      let user = await env.DB.prepare('SELECT id,username,name,role,password_hash,active,created_at,must_change_password,session_version FROM users WHERE username=? COLLATE NOCASE').bind(username).first();
       if (!user && username === 'admin') {
         const a = new TextEncoder().encode(password), b = new TextEncoder().encode(env.CRM_PASSWORD);
         let diff = a.length ^ b.length; for (let i=0;i<Math.max(a.length,b.length);i++) diff |= (a[i]||0) ^ (b[i]||0);
         if (!diff) {
           const id = crypto.randomUUID(), passwordHash = await hashPassword(password);
           await env.DB.prepare("INSERT OR IGNORE INTO users(id,username,name,role,password_hash) VALUES(?,'admin','Administrador','admin',?)").bind(id,passwordHash).run();
-          user = await env.DB.prepare('SELECT id,username,name,role,password_hash,active,created_at FROM users WHERE username=? COLLATE NOCASE').bind('admin').first();
+          user = await env.DB.prepare('SELECT id,username,name,role,password_hash,active,created_at,must_change_password,session_version FROM users WHERE username=? COLLATE NOCASE').bind('admin').first();
         }
       }
       if (!user || !user.active || !await verifyPassword(password, user.password_hash)) return fail('Usuário ou senha incorretos.', 401);
       const publicUser = safeUser(user), token = await makeSession(env.SESSION_SECRET, publicUser);
       return json({ authenticated: true, user: publicUser }, 200, { 'set-cookie': sessionCookie(token) });
     } catch (error) { return fail(error.message || 'Não foi possível entrar.'); }
+  }
+
+  if (path === '/api/auth/password' && method === 'POST') {
+    if (!sameOrigin(request)) return fail('Origem inválida.', 403);
+    const user = await authenticated(request, env, true);
+    if (!user) return fail('Sessão expirada. Entre novamente.', 401);
+    if (!await rateLimit(request, env, 'change-password:'+user.id, 8, 900)) return fail('Muitas tentativas. Aguarde 15 minutos.', 429);
+    try {
+      const body = await readJson(request);
+      if (!passwordOk(body.new_password)) return fail('A nova senha precisa ter entre 12 e 200 caracteres.');
+      if (body.current_password === body.new_password) return fail('Escolha uma senha diferente da atual.');
+      const row = await env.DB.prepare('SELECT password_hash FROM users WHERE id=? AND active=1 AND session_version=?').bind(user.id,user.session_version).first();
+      if (!row || typeof body.current_password !== 'string' || body.current_password.length > 200 || !await verifyPassword(body.current_password,row.password_hash)) return fail('Senha atual incorreta.', 403);
+      const hash = await hashPassword(body.new_password);
+      const result = await env.DB.prepare('UPDATE users SET password_hash=?,must_change_password=0,session_version=session_version+1 WHERE id=? AND active=1 AND session_version=?').bind(hash,user.id,user.session_version).run();
+      if (!result.meta?.changes) return fail('A conta foi alterada. Entre novamente.', 409);
+      const updated = safeUser({...user,must_change_password:0,session_version:Number(user.session_version)+1});
+      const token = await makeSession(env.SESSION_SECRET,updated);
+      return json({user:updated},200,{'set-cookie':sessionCookie(token)});
+    } catch (error) { return fail('Não foi possível alterar a senha.'); }
   }
 
   if (path === '/api/auth/logout' && method === 'POST') {
@@ -89,7 +109,7 @@ async function api({ request, env, params }) {
 
   if (path === '/api/users' && method === 'GET') {
     const user = await authenticated(request, env); if (!admin(user)) return fail('Acesso não autorizado.', 403);
-    const result = await env.DB.prepare('SELECT id,username,name,role,active,created_at FROM users ORDER BY CASE role WHEN "admin" THEN 0 ELSE 1 END,name COLLATE NOCASE').all();
+    const result = await env.DB.prepare('SELECT id,username,name,role,active,created_at,must_change_password,session_version FROM users ORDER BY CASE role WHEN "admin" THEN 0 ELSE 1 END,name COLLATE NOCASE').all();
     return json((result.results || []).map(safeUser));
   }
 
@@ -102,8 +122,8 @@ async function api({ request, env, params }) {
       if (!/^[a-z0-9._-]{3,40}$/.test(username)) return fail('O usuário deve ter 3 a 40 caracteres: letras, números, ponto, hífen ou sublinhado.');
       if (!passwordOk(password)) return fail('A senha precisa ter entre 12 e 200 caracteres.');
       const id = crypto.randomUUID(), passwordHash = await hashPassword(password);
-      await env.DB.prepare("INSERT INTO users(id,username,name,role,password_hash) VALUES(?,?,?,'seller',?)").bind(id,username,name,passwordHash).run();
-      const created = await env.DB.prepare('SELECT id,username,name,role,active,created_at FROM users WHERE id=?').bind(id).first();
+      await env.DB.prepare("INSERT INTO users(id,username,name,role,password_hash,must_change_password) VALUES(?,?,?,'seller',?,1)").bind(id,username,name,passwordHash).run();
+      const created = await env.DB.prepare('SELECT id,username,name,role,active,created_at,must_change_password,session_version FROM users WHERE id=?').bind(id).first();
       return json({ user: safeUser(created) }, 201);
     } catch (error) {
       if (/UNIQUE|constraint/i.test(error.message || '')) return fail('Esse nome de usuário já está em uso.');
@@ -123,10 +143,10 @@ async function api({ request, env, params }) {
       const fields = [], values = [];
       if (typeof body.active === 'boolean') { fields.push('active=?'); values.push(body.active ? 1 : 0); }
       if (body.name !== undefined) { const name=String(body.name).trim().slice(0,80); if(name.length<2)return fail('Informe o nome do vendedor.'); fields.push('name=?'); values.push(name); }
-      if (body.password !== undefined) { const password=String(body.password); if(!passwordOk(password))return fail('A senha precisa ter entre 12 e 200 caracteres.'); fields.push('password_hash=?'); values.push(await hashPassword(password)); }
+      if (body.password !== undefined) { const password=String(body.password); if(!passwordOk(password))return fail('A senha precisa ter entre 12 e 200 caracteres.'); fields.push('password_hash=?','must_change_password=1','session_version=session_version+1'); values.push(await hashPassword(password)); }
       if (!fields.length) return fail('Nenhuma alteração informada.');
       values.push(id); await env.DB.prepare(`UPDATE users SET ${fields.join(',')} WHERE id=?`).bind(...values).run();
-      const updated=await env.DB.prepare('SELECT id,username,name,role,active,created_at FROM users WHERE id=?').bind(id).first();
+      const updated=await env.DB.prepare('SELECT id,username,name,role,active,created_at,must_change_password,session_version FROM users WHERE id=?').bind(id).first();
       return json({ user: safeUser(updated) });
     } catch (error) { return fail(error.message || 'Não foi possível atualizar o usuário.'); }
   }

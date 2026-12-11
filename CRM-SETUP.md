@@ -10,6 +10,7 @@ No diretório do repositório, crie um banco D1 chamado `ta-seguros-crm`. Em seg
 npx wrangler d1 create ta-seguros-crm
 npx wrangler d1 execute ta-seguros-crm --remote --file=migrations/0001_initial.sql
 npx wrangler d1 execute ta-seguros-crm --remote --file=migrations/0002_users_and_assignments.sql
+npx wrangler d1 execute ta-seguros-crm --remote --file=migrations/0003_password_change.sql
 ```
 
 O primeiro comando mostra o identificador do banco. Guarde-o para a configuração do Pages.
@@ -36,3 +37,9 @@ O caminho de entrada será `https://taseguros.com.br/gestao/`. O formulário pú
 - O limite inicial é de 8 envios por hora por IP e 8 tentativas de login por 15 minutos. O IP não é salvo em claro; a chave temporária é derivada por HMAC e expira em até 24 horas.
 
 Se o D1 ou os secrets ainda não estiverem configurados, o site público continua carregando; o CRM mostra que falta configurar e o formulário informa que o envio está indisponível. Não confirma pedidos que o banco não recebeu.
+
+## Atualização de senhas (0003)
+
+Em ambientes existentes, faça backup D1 e aplique somente a migração 0003 uma vez, antes do deploy do código novo. Não repita 0001/0002. A migração preserva usuários e leads e exige troca de senha dos vendedores existentes. Novos vendedores e senhas redefinidas pela gestão exigem troca antes de consultar leads. Minha conta permite alteração com a senha atual. A troca ou redefinição invalida sessões anteriores. Recuperação de senha esquecida permanece com a gestão, sem envio de e-mail.
+
+Validação em preview com banco de teste: criar vendedor, verificar bloqueio da API de leads antes da troca, testar senha incorreta e confirmação, trocar senha, conferir isolamento dos leads, testar senha antiga e sessão anterior, redefinir pela gestão, testar administrador e formulário público. Não usar dados reais para testes.
