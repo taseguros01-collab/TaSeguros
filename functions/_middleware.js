@@ -18,6 +18,11 @@ async function activeSeller(env, id) {
   const user = await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='seller' AND active=1").bind(id).first();
   return !!user;
 }
+async function supportsLeadClosure(db) {
+  const { results = [] } = await db.prepare('PRAGMA table_info(leads)').all();
+  return results.some(column => column.name === 'closure_reason');
+}
+
 async function api({ request, env, params }) {
   const url = new URL(request.url), path = url.pathname, method = request.method;
   if (!dbRequired(env)) return json({ error: 'CRM ainda não configurado.' }, 503);
@@ -115,11 +120,15 @@ async function api({ request, env, params }) {
 
   if (path === '/api/leads' && method === 'GET') {
     const user = await authenticated(request, env); if (!user) return fail('Acesso não autorizado.', 401);
-    const base = `SELECT l.id,l.name,l.phone,l.email,l.city,l.plan,l.lives,CASE WHEN l.closure_reason<>'' THEN 'encerrado' ELSE l.stage END AS stage,l.closure_reason,l.next_return_at,l.notes,l.source,l.created_at,l.updated_at,l.assigned_to,u.name AS assigned_name FROM leads l LEFT JOIN users u ON u.id=l.assigned_to`;
+    const closureEnabled = await supportsLeadClosure(env.DB);
+    const stageColumns = closureEnabled
+      ? "CASE WHEN l.closure_reason<>'' THEN 'encerrado' ELSE l.stage END AS stage,l.closure_reason"
+      : "l.stage AS stage,'' AS closure_reason";
+    const base = `SELECT l.id,l.name,l.phone,l.email,l.city,l.plan,l.lives,${stageColumns},l.next_return_at,l.notes,l.source,l.created_at,l.updated_at,l.assigned_to,u.name AS assigned_name FROM leads l LEFT JOIN users u ON u.id=l.assigned_to`;
     const result = admin(user)
       ? await env.DB.prepare(`${base} ORDER BY CASE WHEN l.next_return_at='' THEN 1 ELSE 0 END,l.next_return_at,l.created_at DESC`).all()
       : await env.DB.prepare(`${base} WHERE l.assigned_to=? ORDER BY CASE WHEN l.next_return_at='' THEN 1 ELSE 0 END,l.next_return_at,l.created_at DESC`).bind(user.id).all();
-    return json(result.results || []);
+    return json(result.results || [], 200, { 'x-lead-closure-enabled': closureEnabled ? '1' : '0' });
   }
 
   if (path === '/api/leads' && method === 'POST') {
@@ -129,7 +138,14 @@ async function api({ request, env, params }) {
       const body = await readJson(request), lead = validLead(body), id = crypto.randomUUID();
       const assignedTo = admin(user) ? (String(body.assigned_to || '').trim() || null) : user.id;
       if (assignedTo && !await activeSeller(env, assignedTo) && !(admin(user) && assignedTo === user.id)) return fail('Vendedor selecionado não está ativo.', 400);
-      await env.DB.prepare('INSERT INTO leads(id,name,phone,email,city,plan,lives,stage,next_return_at,notes,source,assigned_to,closure_reason,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,datetime("now"))').bind(id,lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives,lead.stage === 'encerrado' ? 'novo' : lead.stage,lead.next_return_at,lead.notes,'manual',assignedTo,lead.closure_reason).run();
+      const closureEnabled = await supportsLeadClosure(env.DB);
+      if (!closureEnabled && lead.stage === 'encerrado') return fail('O encerramento de leads ainda não está habilitado.',409);
+      const closureColumn = closureEnabled ? ',closure_reason' : '';
+      const closurePlaceholder = closureEnabled ? ',?' : '';
+      const closureValues = closureEnabled ? [lead.closure_reason] : [];
+      const stage = lead.stage === 'encerrado' ? 'novo' : lead.stage;
+      await env.DB.prepare(`INSERT INTO leads(id,name,phone,email,city,plan,lives,stage,next_return_at,notes,source,assigned_to${closureColumn},updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?${closurePlaceholder},datetime("now"))`)
+        .bind(id,lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives,stage,lead.next_return_at,lead.notes,'manual',assignedTo,...closureValues).run();
       return json({ id }, 201);
     } catch (error) { return fail(error.message || 'Não foi possível salvar.'); }
   }
@@ -221,11 +237,15 @@ async function api({ request, env, params }) {
     try {
       const body = await readJson(request);
       const lead = validLead({ ...old, stage: old.closure_reason ? 'encerrado' : old.stage, ...body });
+      const closureEnabled = Object.hasOwn(old,'closure_reason');
+      if (!closureEnabled && lead.stage === 'encerrado') return fail('O encerramento de leads ainda não está habilitado.',409);
       const storedStage = lead.stage === 'encerrado' ? old.stage : lead.stage;
       const assignedTo=admin(user) ? (body.assigned_to !== undefined ? (String(body.assigned_to || '').trim() || null) : old.assigned_to) : old.assigned_to;
       if (admin(user) && assignedTo && !await activeSeller(env,assignedTo)) return fail('Vendedor selecionado não está ativo.',400);
-      const result = await env.DB.prepare('UPDATE leads SET name=?,phone=?,email=?,city=?,plan=?,lives=?,stage=?,next_return_at=?,notes=?,assigned_to=?,closure_reason=?,updated_at=datetime("now") WHERE id=? AND (? OR assigned_to=?)')
-        .bind(lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives,storedStage,lead.next_return_at,lead.notes,assignedTo,lead.closure_reason,id,admin(user) ? 1 : 0,user.id).run();
+      const closureSet = closureEnabled ? ',closure_reason=?' : '';
+      const closureValues = closureEnabled ? [lead.closure_reason] : [];
+      const result = await env.DB.prepare(`UPDATE leads SET name=?,phone=?,email=?,city=?,plan=?,lives=?,stage=?,next_return_at=?,notes=?,assigned_to=?${closureSet},updated_at=datetime("now") WHERE id=? AND (? OR assigned_to=?)`)
+        .bind(lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives,storedStage,lead.next_return_at,lead.notes,assignedTo,...closureValues,id,admin(user) ? 1 : 0,user.id).run();
       return result.meta?.changes ? json({ ok:true }) : fail('Cotação não encontrada.',404);
     } catch (error) { return fail(error.message || 'Não foi possível atualizar.'); }
   }
