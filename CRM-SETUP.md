@@ -49,3 +49,9 @@ Validação em preview com banco de teste: criar vendedor, verificar bloqueio da
 Antes de publicar, exporte backup D1 e aplique somente migrations/0004_email_auth.sql em cada ambiente necessário. Não repita migrações anteriores. Configure RESEND_API_KEY como Secret e RESEND_FROM_EMAIL como texto (Tá Seguros <contato@taseguros.com.br>). Não publique chaves. Desabilite rastreamento de cliques nos e-mails de autenticação. Links usam o domínio de produção fixo e fragmento, sem token em query. Convites duram 24h e recuperação 30 minutos; tokens aleatórios de 256 bits são armazenados somente como SHA-256, usados uma vez. Admin mantém login legado e recuperação administrativa fora do fluxo por e-mail. Vendedores antigos mantêm acesso legado até a gestão vincular e-mail; o vínculo invalida a senha e sessões anteriores, preservando ID e leads. Novas contas só entram após aceitar convite. Reenvio substitui token anterior. Se envio falhar, a conta fica pendente e permite reenvio.
 
 Testar com banco separado e destinatário controlado: convite, rejeição de login pendente, link expirado e reutilizado, confirmação de senha, acesso individual, recuperação, sessão anterior inválida, e-mail duplicado, falha de envio, vincular vendedor legado e verificar atribuições. Os links de produção não devem ser usados para testar em preview com banco de teste; teste a API no ambiente isolado com token de teste. Não mesclar antes de aplicar esquema e validar.
+
+## Encerramento de leads (0005)
+
+Aplique `migrations/0005_lead_closure.sql` uma vez no D1 antes de publicar a atualização no Pages. A migração adiciona o motivo do encerramento e preserva os leads existentes. A etapa Encerrados aparece no CRM quando o motivo está preenchido.
+
+Ao encerrar um lead, selecione **Não solicitou cotação** ou **Sem interesse**. O próximo retorno é limpo e o lead sai das métricas de atendimento e de vendas. A opção **Reabrir** move o lead para Em atendimento.
