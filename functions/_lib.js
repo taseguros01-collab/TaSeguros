@@ -80,7 +80,13 @@ export function validLead(body, isPublic = false) {
   };
   if (clean.name.length < 2 || clean.phone.replace(/\D/g,'').length < 10) throw new Error('Informe nome e WhatsApp válido.');
   if (clean.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean.email)) throw new Error('Informe um e-mail válido.');
-  if (!['novo','atendimento','cotacao','retorno','fechado'].includes(clean.stage)) throw new Error('Etapa inválida.');
+  if (!['novo','atendimento','cotacao','retorno','fechado','encerrado'].includes(clean.stage)) throw new Error('Etapa inválida.');
+  clean.closure_reason = '';
+  if (!isPublic && clean.stage === 'encerrado') {
+    clean.closure_reason = String(body.closure_reason || '');
+    if (!['nao_solicitou','sem_interesse'].includes(clean.closure_reason)) throw new Error('Selecione o motivo do encerramento.');
+    clean.next_return_at = '';
+  }
   if (clean.next_return_at && !/^\d{4}-\d{2}-\d{2}$/.test(clean.next_return_at)) throw new Error('Data de retorno inválida.');
   if (isPublic) { clean.stage = 'novo'; clean.notes = ''; }
   return clean;
