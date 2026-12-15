@@ -64,7 +64,7 @@ button{cursor:pointer}
 .controls{display:flex;gap:9px;align-items:center}
 .search input{width:245px;border:1px solid var(--line);background:white;border-radius:10px;padding:10px 12px;outline:none}
 .select{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 28px 10px 11px;color:var(--ink)}
-.board{display:grid;grid-template-columns:repeat(6,minmax(210px,1fr));gap:12px;align-items:start;overflow-x:auto;padding-bottom:14px}
+.board{display:grid;grid-template-columns:repeat(var(--board-columns,5),minmax(210px,1fr));gap:12px;align-items:start;overflow-x:auto;padding-bottom:14px}
 .column{background:#eaf0f7;border:1px solid #e3e9f1;border-radius:15px;padding:11px;min-height:185px}
 .col-head{display:flex;justify-content:space-between;align-items:center;padding:3px 3px 11px}
 .col-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800}
@@ -110,7 +110,7 @@ button{cursor:pointer}
 .view{display:none}
 .view.active{display:block}
 
-@media(max-width:1100px){.sidebar{width:210px}.main{margin-left:210px}.content{padding-inline:22px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.board{grid-template-columns:repeat(6,225px)}}@media(max-width:700px){.sidebar{position:static;width:auto;padding:12px 15px;display:block}.sidebar .brand{margin:0}.nav-label,.sidebar-foot{display:none}.nav{display:flex;overflow:auto;margin-top:10px}.nav button{white-space:nowrap;padding:9px 10px;font-size:13px}.main{margin:0}.topbar{height:55px;padding:0 17px}.content{padding:21px 15px 35px}.heading{align-items:flex-start;flex-direction:column}.heading h1{font-size:25px}.heading .btn{width:100%}.board-head{align-items:flex-start;flex-direction:column}.controls{width:100%}.search{flex:1}.search input{width:100%}.board{grid-template-columns:repeat(6,minmax(235px,80vw));margin-right:-15px;padding-right:15px}.user span:last-child{display:none}.return-row{grid-template-columns:1fr auto}.return-row .wa{grid-column:2;grid-row:1/3}.return-date{grid-column:1}.form-grid{grid-template-columns:1fr}.field.full{grid-column:auto}.team-layout{grid-template-columns:1fr}.team-user{align-items:flex-start;flex-direction:column}.team-actions{width:100%}}
+@media(max-width:1100px){.sidebar{width:210px}.main{margin-left:210px}.content{padding-inline:22px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.board{grid-template-columns:repeat(var(--board-columns,5),225px)}}@media(max-width:700px){.sidebar{position:static;width:auto;padding:12px 15px;display:block}.sidebar .brand{margin:0}.nav-label,.sidebar-foot{display:none}.nav{display:flex;overflow:auto;margin-top:10px}.nav button{white-space:nowrap;padding:9px 10px;font-size:13px}.main{margin:0}.topbar{height:55px;padding:0 17px}.content{padding:21px 15px 35px}.heading{align-items:flex-start;flex-direction:column}.heading h1{font-size:25px}.heading .btn{width:100%}.board-head{align-items:flex-start;flex-direction:column}.controls{width:100%}.search{flex:1}.search input{width:100%}.board{grid-template-columns:repeat(var(--board-columns,5),minmax(235px,80vw));margin-right:-15px;padding-right:15px}.user span:last-child{display:none}.return-row{grid-template-columns:1fr auto}.return-row .wa{grid-column:2;grid-row:1/3}.return-date{grid-column:1}.form-grid{grid-template-columns:1fr}.field.full{grid-column:auto}.team-layout{grid-template-columns:1fr}.team-user{align-items:flex-start;flex-direction:column}.team-actions{width:100%}}
 .drag-handle{flex:0 0 auto;border:0;border-radius:7px;background:#f1f4f9;color:#64728b;padding:3px 7px;line-height:1;font-size:16px;cursor:grab;touch-action:none}.drag-handle:active{cursor:grabbing}.lead.is-dragging{opacity:.42}.column.drag-over{outline:2px dashed var(--navy);outline-offset:-5px;background:#dfe9f6}
 .arrival-info{display:block;font-size:11px;color:var(--muted);margin-top:7px}.assigned-info{display:block;font-size:11px;color:var(--navy);font-weight:700;margin-top:6px}.team-layout{display:grid;grid-template-columns:minmax(280px,360px) 1fr;gap:16px;align-items:start}.team-form,.team-user{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:var(--shadow)}.team-form h3{margin:0 0 10px}.team-form small{color:var(--muted)}.team-list{display:grid;gap:10px}.team-user{display:flex;justify-content:space-between;align-items:center;gap:12px}.team-user h3{margin:0 0 3px;font-size:15px}.team-user p{margin:0;color:var(--muted);font-size:12px}.team-actions{display:flex;gap:8px}.team-status{font-size:11px;font-weight:700;color:var(--green)}.team-status.off{color:var(--red)}.owner-option{font-size:13px}
 </style>
@@ -178,7 +178,7 @@ button{cursor:pointer}
 <option value="cotacao">Cotação enviada</option>
 <option value="retorno">Aguardando retorno</option>
 <option value="fechado">Fechado</option>
-<option value="encerrado">Encerrados</option>
+<option value="encerrado" hidden disabled>Encerrados</option>
 </select>
 </div>
 <div class="field hidden" id="closure-reason-field">
@@ -221,8 +221,13 @@ const stages=[['novo','Novo pedido','stage-novo'],['atendimento','Em atendimento
 const closureReasons = { nao_solicitou: 'Não solicitou cotação', sem_interesse: 'Sem interesse' };
 const hasPendingReturn = lead => lead.next_return_at && !['fechado','encerrado'].includes(lead.stage);
 const plans=['Individual','Familiar','Empresarial','MEI','Por adesão','Odontológico','Não informado'];let leads=[],currentUser=null,users=[];let toastTimer;
+let leadClosureEnabled = false;
 const $=id=>document.getElementById(id);const today=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const digits=v=>String(v||'').replace(/\D/g,'');const dateLabel=s=>s?new Date(s+'T12:00:00').toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'}):'Sem retorno agendado';function arrivalLabel(value){if(!value)return'Horário não informado';const raw=String(value).trim();const iso=raw.includes('T')?( /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)?raw:raw+'Z'):raw.replace(' ','T')+'Z';const date=new Date(iso);return Number.isNaN(date.getTime())?'Horário não informado':new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'}).format(date)}
-async function api(path,options={}){const res=await fetch(path,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})},credentials:'same-origin'});let data={};try{data=await res.json()}catch{}if(!res.ok)throw new Error(data.error||'Não foi possível concluir.');return data}
+async function api(path,options={}){const res=await fetch(path,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})},credentials:'same-origin'});let data={};try{data=await res.json()}catch{}if(!res.ok)throw new Error(data.error||'Não foi possível concluir.');
+  if (path === '/api/leads' && (!options.method || options.method === 'GET')) {
+    leadClosureEnabled = res.headers.get('x-lead-closure-enabled') === '1';
+  }
+  return data}
 function setLoggedIn(value){$('email-screen').classList.add('hidden');$('password-screen').classList.add('hidden');$('login-screen').classList.toggle('hidden',value);$('app').classList.toggle('hidden',!value);document.querySelectorAll('.admin-only').forEach(el=>el.classList.toggle('hidden',!value||currentUser?.role!=='admin'));if(value&&currentUser){$('user-name').textContent=currentUser.name;$('user-avatar').textContent=(currentUser.name||'?').trim().charAt(0).toUpperCase();document.querySelector('.heading h1').innerHTML=`Olá, ${esc(currentUser.name.split(' ')[0])} <span aria-hidden="true">☀️</span>`;const p=document.querySelector('.heading p');p.textContent=currentUser.role==='admin'?'Acompanhe todos os pedidos e distribua os leads para a equipe.':'Acompanhe seus atendimentos e veja quem precisa de retorno.';$('new-lead').classList.toggle('hidden',currentUser.role!=='admin');$('delete-lead').classList.toggle('hidden',currentUser.role!=='admin')}}async function load(){leads=await api('/api/leads');users=currentUser?.role==='admin'?await api('/api/users'):[];fillFilters();renderTeam();renderAll()}
 async function checkSession(){try{const result=await api('/api/auth/session');currentUser=result.user;await enterAccount()}catch(e){currentUser=null;setLoggedIn(false)}}
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();$('login-error').textContent='';$('login-button').disabled=true;try{const result=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:$('username').value,password:$('password').value})});currentUser=result.user;$('password').value='';await enterAccount()}catch(err){$('login-error').textContent=err.message}finally{$('login-button').disabled=false}});
@@ -246,9 +251,11 @@ function card(l) {
   <div class="lead-actions">${closed
     ? `<button class="link-button" data-move="${esc(l.id)}" data-stage="atendimento">Reabrir</button>`
     : `${canAdvance ? `<button class="link-button" data-next="${esc(l.id)}">Mover para próxima etapa</button>` : ''}
-      <button class="link-button" data-move="${esc(l.id)}" data-stage="encerrado">Encerrar</button>`}</div></article>`;
+      ${leadClosureEnabled ? `<button class="link-button" data-move="${esc(l.id)}" data-stage="encerrado">Encerrar</button>` : ''}`}</div></article>`;
 }
-function renderBoard(){const q=$('search-board').value.trim().toLowerCase(),f=$('filter-board').value,owner=$('filter-owner-board').value;const visible=leads.filter(l=>matches(l,q,f)&&(owner==='all'||l.assigned_to===owner));$('board').innerHTML=stages.map(([key,label,dot])=>{const items=visible.filter(l=>l.stage===key);return`<section class="column" data-drop-stage="${key}"><div class="col-head"><div class="col-title"><span class="stage-dot ${dot}"></span>${label}</div><span class="count">${items.length}</span></div>${items.length?items.map(card).join(''):'<div class="empty">Nenhum pedido nesta etapa</div>'}</section>`}).join('')}
+function renderBoard(){const q=$('search-board').value.trim().toLowerCase(),f=$('filter-board').value,owner=$('filter-owner-board').value;const visible=leads.filter(l=>matches(l,q,f)&&(owner==='all'||l.assigned_to===owner));const visibleStages = leadClosureEnabled ? stages : stages.filter(([key]) => key !== 'encerrado');
+  $('board').style.setProperty('--board-columns', visibleStages.length);
+  $('board').innerHTML=visibleStages.map(([key,label,dot])=>{const items=visible.filter(l=>l.stage===key);return`<section class="column" data-drop-stage="${key}"><div class="col-head"><div class="col-title"><span class="stage-dot ${dot}"></span>${label}</div><span class="count">${items.length}</span></div>${items.length?items.map(card).join(''):'<div class="empty">Nenhum pedido nesta etapa</div>'}</section>`}).join('')}
 function dateClass(d){if(!d)return'';if(d<today())return'overdue';if(d===today())return'today';return''}function returnRow(l){return`<article class="return-row"><div><h3>${esc(l.name)}</h3><p>${esc(l.phone)} · ${esc(l.plan||'Plano não informado')} · ${esc(stages.find(s=>s[0]===l.stage)?.[1]||'')}</p></div>${l.stage==='encerrado' ? `<div class="return-date">${esc(closureReasons[l.closure_reason])}</div>` : `<div class="return-date ${dateClass(l.next_return_at)}">${dateLabel(l.next_return_at)}</div><a class="wa" href="${wa(l)}" target="_blank" rel="noopener">WhatsApp</a>`}</article>`}
 function renderLists(){const q=$('search-leads').value.trim().toLowerCase(),f=$('filter-leads').value,owner=$('filter-owner-leads').value;const filtered=leads.filter(l=>matches(l,q,f)&&(owner==='all'||l.assigned_to===owner));$('leads-list').innerHTML=filtered.length?filtered.map(l=>`<div>${returnRow(l)}<button class="link-button" data-edit="${esc(l.id)}">Editar dados</button></div>`).join(''):'<div class="empty">Nenhuma cotação cadastrada.</div>';const upcoming=leads.filter(hasPendingReturn).sort((a,b)=>a.next_return_at.localeCompare(b.next_return_at));$('returns-list').innerHTML=upcoming.length?upcoming.map(returnRow).join(''):'<div class="empty">Você não tem retornos pendentes.</div>'}
 function renderAll(){renderMetrics();renderBoard();renderLists()}
@@ -259,6 +266,9 @@ function showToast(msg){$('toast').textContent=msg;$('toast').classList.add('sho
     return;
   }
   try{await api('/api/leads/'+encodeURIComponent(lead.id),{method:'PUT',body:JSON.stringify({stage})});await load();showToast(`Lead movido para ${stages.find(s=>s[0]===stage)?.[1]||'outra etapa'}.`)}catch(err){showToast(err.message)}}function syncClosureFields() {
+  const closedOption = $('stage').querySelector('option[value="encerrado"]');
+  closedOption.disabled = !leadClosureEnabled;
+  closedOption.hidden = !leadClosureEnabled;
   const isClosed = $('stage').value === 'encerrado';
   $('closure-reason-field').classList.toggle('hidden', !isClosed);
   $('closure-reason').required = isClosed;
