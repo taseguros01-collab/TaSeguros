@@ -23,6 +23,37 @@ async function supportsLeadClosure(db) {
   return results.some(column => column.name === 'closure_reason');
 }
 
+async function leadColumns(db) {
+  try {
+    const { results = [] } = await db.prepare('PRAGMA table_info(leads)').all();
+    return new Set(results.map(column => column.name));
+  } catch { return new Set(); }
+}
+async function logEvent(env, leadId, type, detail = '', actor = '') {
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS lead_events (id TEXT PRIMARY KEY, lead_id TEXT NOT NULL, type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', actor_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+    await env.DB.prepare('INSERT INTO lead_events(id,lead_id,type,detail,actor_name) VALUES(?,?,?,?,?)')
+      .bind(crypto.randomUUID(), leadId, type, String(detail || '').slice(0, 500), String(actor || '').slice(0, 80)).run();
+  } catch { /* Histórico é melhor esforço; nunca bloqueia o atendimento. */ }
+}
+const digitsOnly = v => String(v || '').replace(/\D/g, '');
+async function findDuplicate(env, lead, excludeId = '') {
+  const phone = digitsOnly(lead.phone), email = String(lead.email || '').trim().toLowerCase();
+  if (!phone && !email) return null;
+  const tail = phone.slice(-4);
+  const cols = await leadColumns(env.DB);
+  const closureCol = cols.has('closure_reason') ? ',closure_reason' : ",'' AS closure_reason";
+  const { results = [] } = await env.DB.prepare(
+    `SELECT id,name,phone,email,stage,notes,assigned_to${closureCol} FROM leads WHERE id<>? AND (phone LIKE ? OR (email<>'' AND lower(email)=?)) ORDER BY created_at DESC LIMIT 20`
+  ).bind(excludeId, tail ? '%' + tail : '%\u0000%', email).all().catch(() => ({ results: [] }));
+  return results.find(row => {
+    const other = digitsOnly(row.phone);
+    const samePhone = phone && other && (other.endsWith(phone) || phone.endsWith(other));
+    const sameEmail = email && String(row.email || '').trim().toLowerCase() === email;
+    return samePhone || sameEmail;
+  }) || null;
+}
+
 async function api({ request, env, params }) {
   const url = new URL(request.url), path = url.pathname, method = request.method;
   if (!dbRequired(env)) return json({ error: 'CRM ainda não configurado.' }, 503);
@@ -117,7 +148,16 @@ async function api({ request, env, params }) {
       const clean = v => String(v || '').replace(/[^\w\-\. ]/g, '').slice(0, 80);
       const origin = [clean(tracking.utm_source), clean(tracking.utm_medium), clean(tracking.utm_campaign), clean(tracking.utm_content)].filter(Boolean).join(' / ');
       const notes = origin ? 'Origem: ' + origin : '';
+      const duplicate = await findDuplicate(env, lead);
+      const duplicateActive = duplicate && duplicate.stage !== 'encerrado' && !duplicate.closure_reason;
+      if (duplicateActive) {
+        const extra = 'Novo pedido pelo site em ' + new Date().toISOString().slice(0, 10) + (origin ? ' (' + origin + ')' : '');
+        await env.DB.prepare("UPDATE leads SET notes=substr(notes || CASE WHEN notes='' THEN '' ELSE char(10) END || ?,1,1200), updated_at=datetime('now') WHERE id=?").bind(extra, duplicate.id).run().catch(() => {});
+        await logEvent(env, duplicate.id, 'duplicate', 'Novo pedido pelo site' + (origin ? ' — ' + origin : ''), 'Site');
+        return json({ ok: true, id: duplicate.id, duplicate: true }, 200);
+      }
       await env.DB.prepare('INSERT INTO leads(id,name,phone,email,city,plan,lives,stage,next_return_at,notes,source,consent_at,updated_at) VALUES(?,?,?,?,?,?,?,"novo","",?,"site",datetime("now"),datetime("now"))').bind(id,lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives,notes).run();
+      await logEvent(env, id, 'created', 'Lead recebido pelo site' + (origin ? ' — ' + origin : ''), 'Site');
       try {
         if (mailReady(env)) {
           const admins = await env.DB.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email_verified=1").all().catch(() => ({ results: [] }));
@@ -132,15 +172,23 @@ async function api({ request, env, params }) {
 
   if (path === '/api/leads' && method === 'GET') {
     const user = await authenticated(request, env); if (!user) return fail('Acesso não autorizado.', 401);
-    const closureEnabled = await supportsLeadClosure(env.DB);
+    const cols = await leadColumns(env.DB);
+    const closureEnabled = cols.has('closure_reason');
     const stageColumns = closureEnabled
       ? "CASE WHEN l.closure_reason<>'' THEN 'encerrado' ELSE l.stage END AS stage,l.closure_reason"
       : "l.stage AS stage,'' AS closure_reason";
-    const base = `SELECT l.id,l.name,l.phone,l.email,l.city,l.plan,l.lives,${stageColumns},l.next_return_at,l.notes,l.source,l.created_at,l.updated_at,l.assigned_to,u.name AS assigned_name FROM leads l LEFT JOIN users u ON u.id=l.assigned_to`;
+    const extra = [
+      cols.has('estimated_value') ? 'l.estimated_value' : '0 AS estimated_value',
+      cols.has('commission_value') ? 'l.commission_value' : '0 AS commission_value',
+      cols.has('loss_reason') ? 'l.loss_reason' : "'' AS loss_reason",
+      cols.has('first_contact_at') ? 'l.first_contact_at' : 'NULL AS first_contact_at'
+    ].join(',');
+    const base = `SELECT l.id,l.name,l.phone,l.email,l.city,l.plan,l.lives,${stageColumns},l.next_return_at,l.notes,l.source,l.created_at,l.updated_at,l.assigned_to,u.name AS assigned_name,${extra} FROM leads l LEFT JOIN users u ON u.id=l.assigned_to`;
     const result = admin(user)
       ? await env.DB.prepare(`${base} ORDER BY CASE WHEN l.next_return_at='' THEN 1 ELSE 0 END,l.next_return_at,l.created_at DESC`).all()
       : await env.DB.prepare(`${base} WHERE l.assigned_to=? ORDER BY CASE WHEN l.next_return_at='' THEN 1 ELSE 0 END,l.next_return_at,l.created_at DESC`).bind(user.id).all();
-    return json(result.results || [], 200, { 'x-lead-closure-enabled': closureEnabled ? '1' : '0' });
+    const rows = (result.results || []).map(r => admin(user) ? r : { ...r, commission_value: 0 });
+    return json(rows, 200, { 'x-lead-closure-enabled': closureEnabled ? '1' : '0', 'x-crm-v2-enabled': cols.has('loss_reason') ? '1' : '0' });
   }
 
   if (path === '/api/leads' && method === 'POST') {
@@ -148,16 +196,29 @@ async function api({ request, env, params }) {
     const user = await authenticated(request, env); if (!user) return fail('Acesso não autorizado.', 401);
     try {
       const body = await readJson(request), lead = validLead(body), id = crypto.randomUUID();
+      if (!body.allow_duplicate) {
+        const duplicate = await findDuplicate(env, lead);
+        if (duplicate && duplicate.stage !== 'encerrado' && !duplicate.closure_reason)
+          return json({ error: 'Já existe um lead com este telefone/e-mail: ' + duplicate.name + '.', duplicate_id: duplicate.id }, 409);
+      }
       const assignedTo = admin(user) ? (String(body.assigned_to || '').trim() || null) : user.id;
       if (assignedTo && !await activeSeller(env, assignedTo) && !(admin(user) && assignedTo === user.id)) return fail('Vendedor selecionado não está ativo.', 400);
-      const closureEnabled = await supportsLeadClosure(env.DB);
+      const cols = await leadColumns(env.DB);
+      const closureEnabled = cols.has('closure_reason');
       if (!closureEnabled && lead.stage === 'encerrado') return fail('O encerramento de leads ainda não está habilitado.',409);
-      const closureColumn = closureEnabled ? ',closure_reason' : '';
-      const closurePlaceholder = closureEnabled ? ',?' : '';
-      const closureValues = closureEnabled ? [lead.closure_reason] : [];
+      if (lead.stage === 'encerrado' && !cols.has('loss_reason') && !['nao_solicitou','sem_interesse'].includes(lead.loss_reason))
+        return fail('Motivo detalhado exige a migração 0006; use Não solicitou ou Sem interesse por enquanto.',409);
+      const extraCols = [], extraVals = [];
+      if (closureEnabled) { extraCols.push('closure_reason'); extraVals.push(lead.closure_reason); }
+      if (cols.has('estimated_value')) { extraCols.push('estimated_value'); extraVals.push(lead.estimated_value); }
+      if (cols.has('commission_value')) { extraCols.push('commission_value'); extraVals.push(lead.commission_value); }
+      if (cols.has('loss_reason')) { extraCols.push('loss_reason'); extraVals.push(lead.loss_reason); }
       const stage = lead.stage === 'encerrado' ? 'novo' : lead.stage;
-      await env.DB.prepare(`INSERT INTO leads(id,name,phone,email,city,plan,lives,stage,next_return_at,notes,source,assigned_to${closureColumn},updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?${closurePlaceholder},datetime("now"))`)
-        .bind(id,lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives,stage,lead.next_return_at,lead.notes,'manual',assignedTo,...closureValues).run();
+      const extraSql = extraCols.length ? ',' + extraCols.join(',') : '';
+      const extraPh = extraCols.length ? ',' + extraCols.map(() => '?').join(',') : '';
+      await env.DB.prepare(`INSERT INTO leads(id,name,phone,email,city,plan,lives,stage,next_return_at,notes,source,assigned_to${extraSql},updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?${extraPh},datetime("now"))`)
+        .bind(id,lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives,stage,lead.next_return_at,lead.notes,'manual',assignedTo,...extraVals).run();
+      await logEvent(env, id, 'created', 'Lead cadastrado manualmente', user.name);
       return json({ id }, 201);
     } catch (error) { return fail(error.message || 'Não foi possível salvar.'); }
   }
@@ -232,6 +293,19 @@ async function api({ request, env, params }) {
     } catch (error) { return fail(error.message || 'Não foi possível atualizar o usuário.'); }
   }
 
+  const eventsMatch = path.match(/^\/api\/leads\/([^/]+)\/events$/);
+  if (eventsMatch && method === 'GET') {
+    const user = await authenticated(request, env); if (!user) return fail('Acesso não autorizado.', 401);
+    if (!admin(user)) return fail('Histórico disponível somente para a gestão.', 403);
+    const id = decodeURIComponent(eventsMatch[1]);
+    const lead = admin(user)
+      ? await env.DB.prepare('SELECT id FROM leads WHERE id=?').bind(id).first()
+      : await env.DB.prepare('SELECT id FROM leads WHERE id=? AND assigned_to=?').bind(id,user.id).first();
+    if (!lead) return fail('Cotação não encontrada.', 404);
+    const { results = [] } = await env.DB.prepare('SELECT type,detail,actor_name,created_at FROM lead_events WHERE lead_id=? ORDER BY created_at DESC LIMIT 100').bind(id).all().catch(() => ({ results: [] }));
+    return json(results);
+  }
+
   const leadMatch = path.match(/^\/api\/leads\/([^/]+)$/);
   if (leadMatch && ['PUT','DELETE'].includes(method)) {
     if (!sameOrigin(request)) return fail('Origem inválida.', 403);
@@ -249,16 +323,30 @@ async function api({ request, env, params }) {
     try {
       const body = await readJson(request);
       const lead = validLead({ ...old, stage: old.closure_reason ? 'encerrado' : old.stage, ...body });
-      const closureEnabled = Object.hasOwn(old,'closure_reason');
+      const cols = await leadColumns(env.DB);
+      const closureEnabled = cols.has('closure_reason');
       if (!closureEnabled && lead.stage === 'encerrado') return fail('O encerramento de leads ainda não está habilitado.',409);
+      if (lead.stage === 'encerrado' && !cols.has('loss_reason') && !['nao_solicitou','sem_interesse'].includes(lead.loss_reason))
+        return fail('Motivo detalhado exige a migração 0006; use Não solicitou ou Sem interesse por enquanto.',409);
       const storedStage = lead.stage === 'encerrado' ? old.stage : lead.stage;
       const assignedTo=admin(user) ? (body.assigned_to !== undefined ? (String(body.assigned_to || '').trim() || null) : old.assigned_to) : old.assigned_to;
-      if (admin(user) && assignedTo && !await activeSeller(env,assignedTo)) return fail('Vendedor selecionado não está ativo.',400);
-      const closureSet = closureEnabled ? ',closure_reason=?' : '';
-      const closureValues = closureEnabled ? [lead.closure_reason] : [];
-      const result = await env.DB.prepare(`UPDATE leads SET name=?,phone=?,email=?,city=?,plan=?,lives=?,stage=?,next_return_at=?,notes=?,assigned_to=?${closureSet},updated_at=datetime("now") WHERE id=? AND (? OR assigned_to=?)`)
-        .bind(lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives,storedStage,lead.next_return_at,lead.notes,assignedTo,...closureValues,id,admin(user) ? 1 : 0,user.id).run();
-      return result.meta?.changes ? json({ ok:true }) : fail('Cotação não encontrada.',404);
+      if (admin(user) && assignedTo && !await activeSeller(env,assignedTo) && assignedTo !== old.assigned_to) return fail('Vendedor selecionado não está ativo.',400);
+      const sets = [], vals = [];
+      if (closureEnabled) { sets.push('closure_reason=?'); vals.push(lead.closure_reason); }
+      if (cols.has('estimated_value')) { sets.push('estimated_value=?'); vals.push(body.estimated_value !== undefined ? lead.estimated_value : Number(old.estimated_value || 0)); }
+      if (cols.has('commission_value')) { sets.push('commission_value=?'); vals.push(body.commission_value !== undefined ? lead.commission_value : Number(old.commission_value || 0)); }
+      if (cols.has('loss_reason')) { sets.push('loss_reason=?'); vals.push(lead.loss_reason); }
+      const oldStage = old.closure_reason ? 'encerrado' : old.stage;
+      if (cols.has('first_contact_at') && !old.first_contact_at && oldStage === 'novo' && lead.stage !== 'novo')
+        sets.push("first_contact_at=datetime('now')");
+      const extraSet = sets.length ? ',' + sets.join(',') : '';
+      const result = await env.DB.prepare(`UPDATE leads SET name=?,phone=?,email=?,city=?,plan=?,lives=?,stage=?,next_return_at=?,notes=?,assigned_to=?${extraSet},updated_at=datetime("now") WHERE id=? AND (? OR assigned_to=?)`)
+        .bind(lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives,storedStage,lead.next_return_at,lead.notes,assignedTo,...vals,id,admin(user) ? 1 : 0,user.id).run();
+      if (!result.meta?.changes) return fail('Cotação não encontrada.',404);
+      if (oldStage !== lead.stage) await logEvent(env, id, 'stage', oldStage + ' → ' + lead.stage + (lead.stage === 'encerrado' && lead.loss_reason ? ' (' + lead.loss_reason + ')' : ''), user.name);
+      if (assignedTo !== old.assigned_to) await logEvent(env, id, 'assigned', assignedTo ? 'Responsável alterado' : 'Sem responsável', user.name);
+      if (body.notes !== undefined && lead.notes !== old.notes) await logEvent(env, id, 'note', 'Observações atualizadas', user.name);
+      return json({ ok:true });
     } catch (error) { return fail(error.message || 'Não foi possível atualizar.'); }
   }
 

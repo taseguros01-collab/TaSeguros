@@ -81,10 +81,16 @@ export function validLead(body, isPublic = false) {
   if (clean.name.length < 2 || clean.phone.replace(/\D/g,'').length < 10) throw new Error('Informe nome e WhatsApp válido.');
   if (clean.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean.email)) throw new Error('Informe um e-mail válido.');
   if (!['novo','atendimento','cotacao','retorno','fechado','encerrado'].includes(clean.stage)) throw new Error('Etapa inválida.');
+  const money = v => { const raw = String(v ?? '').trim(); const n = Number(raw.includes(',') ? raw.replace(/[^\d,-]/g,'').replace(',','.') : raw.replace(/[^\d.-]/g,'')); return Number.isFinite(n) ? Math.min(Math.max(n,0),1000000) : 0; };
+  clean.estimated_value = money(body.estimated_value);
+  clean.commission_value = money(body.commission_value);
+  clean.loss_reason = '';
   clean.closure_reason = '';
   if (!isPublic && clean.stage === 'encerrado') {
-    clean.closure_reason = String(body.closure_reason || '');
-    if (!['nao_solicitou','sem_interesse'].includes(clean.closure_reason)) throw new Error('Selecione o motivo do encerramento.');
+    const reason = String(body.loss_reason || body.closure_reason || '');
+    if (!['nao_solicitou','sem_interesse','preco','carencia','rede','nao_respondeu','fechou_concorrente','outro'].includes(reason)) throw new Error('Selecione o motivo do encerramento.');
+    clean.loss_reason = reason;
+    clean.closure_reason = reason === 'nao_solicitou' ? 'nao_solicitou' : 'sem_interesse';
     clean.next_return_at = '';
   }
   if (clean.next_return_at && !/^\d{4}-\d{2}-\d{2}$/.test(clean.next_return_at)) throw new Error('Data de retorno inválida.');
