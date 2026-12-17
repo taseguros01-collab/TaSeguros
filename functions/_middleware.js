@@ -113,7 +113,19 @@ async function api({ request, env, params }) {
       if (body.empresa_site) return json({ ok: true });
       if (body.consent !== true && body.aceite !== true) return fail('É necessário aceitar o contato para solicitar a cotação.');
       const lead = validLead(body, true), id = crypto.randomUUID();
-      await env.DB.prepare('INSERT INTO leads(id,name,phone,email,city,plan,lives,stage,next_return_at,notes,source,consent_at,updated_at) VALUES(?,?,?,?,?,?,?,"novo","","","site",datetime("now"),datetime("now"))').bind(id,lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives).run();
+      const tracking = (body.tracking && typeof body.tracking === 'object') ? body.tracking : {};
+      const clean = v => String(v || '').replace(/[^\w\-\. ]/g, '').slice(0, 80);
+      const origin = [clean(tracking.utm_source), clean(tracking.utm_medium), clean(tracking.utm_campaign), clean(tracking.utm_content)].filter(Boolean).join(' / ');
+      const notes = origin ? 'Origem: ' + origin : '';
+      await env.DB.prepare('INSERT INTO leads(id,name,phone,email,city,plan,lives,stage,next_return_at,notes,source,consent_at,updated_at) VALUES(?,?,?,?,?,?,?,"novo","",?,"site",datetime("now"),datetime("now"))').bind(id,lead.name,lead.phone,lead.email,lead.city,lead.plan,lead.lives,notes).run();
+      try {
+        if (mailReady(env)) {
+          const admins = await env.DB.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email_verified=1").all().catch(() => ({ results: [] }));
+          const recipients = [...new Set(['contato@taseguros.com.br', ...(admins.results || []).map(r => r.email).filter(Boolean)])];
+          const text = 'Novo lead pela LP da Tá Seguros:\n\nNome: ' + lead.name + '\nWhatsApp: ' + lead.phone + '\nCidade: ' + lead.city + '\nPlano: ' + lead.plan + '\nPessoas: ' + lead.lives + (origin ? '\nOrigem: ' + origin : '') + '\n\nAbra o CRM para atender: https://taseguros.com.br/gestao/';
+          await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: recipients, subject: 'Novo lead na LP — ' + lead.name, text }) });
+        }
+      } catch (e) { /* Aviso é melhor esforço; o lead já está salvo. */ }
       return json({ ok: true, id }, 201);
     } catch (error) { return fail(error.message || 'Não foi possível registrar o pedido.'); }
   }
