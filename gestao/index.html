@@ -76,6 +76,8 @@ button{cursor:pointer}
 .stage-fechado{background:#29966e}
 .stage-encerrado{background:#68778a}
 .count{min-width:23px;height:23px;border-radius:50%;display:grid;place-items:center;background:white;color:var(--muted);font-size:12px;font-weight:700}
+.lead.is-new{background:#fff4e8;border:2px solid #f6813a;box-shadow:0 6px 16px #f6813a33}
+.lead .new-badge{display:inline-flex;background:#f6813a;color:#fff;border-radius:7px;padding:4px 7px;font-size:11px;font-weight:800;margin:6px 5px 0 0}
 .lead{background:#fff;border:1px solid #e2e8f0;border-radius:13px;padding:13px;margin-bottom:9px;box-shadow:0 4px 12px #102c5908}
 .lead-top{display:flex;justify-content:space-between;gap:8px}
 .lead h3{font-size:14px;margin:0 0 4px}
@@ -252,7 +254,7 @@ function renderMetrics(){const n=s=>leads.filter(l=>l.stage===s).length;const no
 function card(l) {
   const closed = l.stage === 'encerrado';
   const canAdvance = !closed && l.stage !== 'fechado';
-  return `<article class="lead" data-lead-card="${esc(l.id)}"><div class="lead-top"><div style="display:flex;align-items:flex-start;gap:8px"><button class="drag-handle" type="button" draggable="true" aria-label="Arrastar ${esc(l.name)} para outra etapa" title="Arraste para outra etapa">⠿</button><div><h3>${esc(l.name)}</h3><div class="lead-info">☎ ${esc(l.phone)}</div></div></div><button class="link-button" data-edit="${esc(l.id)}" aria-label="Editar ${esc(l.name)}">Editar</button></div><div class="lead-info">⌖ ${esc(l.city||'Cidade não informada')}</div><div class="arrival-info">Chegou: ${esc(arrivalLabel(l.created_at))}</div>${currentUser?.role==='admin'?`<div class="assigned-info">Responsável: ${esc(l.assigned_name||'Sem responsável')}</div>`:''}<span class="tag">${esc(l.plan||'Não informado')}</span><span class="tag">${esc(l.lives||'Vidas não informadas')} ${l.lives?'vidas':''}</span><div class="lead-foot">${closed
+  return `<article class="lead${l.stage==='novo'?' is-new':''}" data-lead-card="${esc(l.id)}"><div class="lead-top"><div style="display:flex;align-items:flex-start;gap:8px"><button class="drag-handle" type="button" draggable="true" aria-label="Arrastar ${esc(l.name)} para outra etapa" title="Arraste para outra etapa">⠿</button><div><h3>${esc(l.name)}</h3><div class="lead-info">☎ ${esc(l.phone)}</div></div></div><button class="link-button" data-edit="${esc(l.id)}" aria-label="Editar ${esc(l.name)}">Editar</button></div><div class="lead-info">⌖ ${esc(l.city||'Cidade não informada')}</div><div class="arrival-info">Chegou: ${esc(arrivalLabel(l.created_at))}</div>${currentUser?.role==='admin'?`<div class="assigned-info">Responsável: ${esc(l.assigned_name||'Sem responsável')}</div>`:''}${l.stage==='novo'?'<span class="new-badge">NOVO</span>':''}<span class="tag">${esc(l.plan||'Não informado')}</span><span class="tag">${esc(l.lives||'Vidas não informadas')} ${l.lives?'vidas':''}</span><div class="lead-foot">${closed
     ? '<small>' + esc(closureReasons[l.closure_reason]) + '</small>'
     : `<small>${l.next_return_at===today()?'Retorno hoje':l.next_return_at?`Retorno ${dateLabel(l.next_return_at)}`:'Sem retorno agendado'}</small><a class="wa" href="${wa(l)}" target="_blank" rel="noopener">WhatsApp</a>`}</div>
   <div class="lead-actions">${closed
