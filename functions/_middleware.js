@@ -147,7 +147,8 @@ async function api({ request, env, params }) {
       const tracking = (body.tracking && typeof body.tracking === 'object') ? body.tracking : {};
       const clean = v => String(v || '').replace(/[^\w\-\. ]/g, '').slice(0, 80);
       const origin = [clean(tracking.utm_source), clean(tracking.utm_medium), clean(tracking.utm_campaign), clean(tracking.utm_content)].filter(Boolean).join(' / ');
-      const notes = origin ? 'Origem: ' + origin : '';
+      const operadora = ['Alice','MedSênior','Porto','Amil'].includes(body.operadora) ? body.operadora : '';
+      const notes = [operadora ? 'Operadora de interesse: ' + operadora : '', origin ? 'Origem: ' + origin : ''].filter(Boolean).join('\n');
       const duplicate = await findDuplicate(env, lead);
       const duplicateActive = duplicate && duplicate.stage !== 'encerrado' && !duplicate.closure_reason;
       if (duplicateActive) {
@@ -162,7 +163,7 @@ async function api({ request, env, params }) {
         if (mailReady(env)) {
           const admins = await env.DB.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email_verified=1").all().catch(() => ({ results: [] }));
           const recipients = [...new Set(['contato@taseguros.com.br', ...(admins.results || []).map(r => r.email).filter(Boolean)])];
-          const text = 'Novo lead pela LP da Tá Seguros:\n\nNome: ' + lead.name + '\nWhatsApp: ' + lead.phone + '\nCidade: ' + lead.city + '\nPlano: ' + lead.plan + '\nPessoas: ' + lead.lives + (origin ? '\nOrigem: ' + origin : '') + '\n\nAbra o CRM para atender: https://taseguros.com.br/gestao/';
+          const text = 'Novo lead pela LP da Tá Seguros:\n\nNome: ' + lead.name + '\nWhatsApp: ' + lead.phone + '\nCidade: ' + lead.city + '\nPlano: ' + lead.plan + '\nPessoas: ' + lead.lives + (operadora ? '\nOperadora de interesse: ' + operadora : '') + (origin ? '\nOrigem: ' + origin : '') + '\n\nAbra o CRM para atender: https://taseguros.com.br/gestao/';
           await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: recipients, subject: 'Novo lead na LP — ' + lead.name, text }) });
         }
       } catch (e) { /* Aviso é melhor esforço; o lead já está salvo. */ }

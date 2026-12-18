@@ -136,6 +136,16 @@ form{display:grid;gap:16px}
   .sticky{display:block;position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--paper);border-top:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
   body{padding-bottom:78px}
 }
+
+.ops{background:var(--paper);border-bottom:1px solid var(--line)}
+.ops .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;padding-block:22px}
+.ops p{font-weight:700;color:var(--navy)}
+.ops ul{list-style:none;display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:0}
+.ops li{border:2px solid var(--line);border-radius:999px;padding:8px 18px;font-weight:700;color:var(--indigo);background:var(--mist)}
+.ops .trust{width:100%;color:var(--muted);font-size:.92rem}
+.wa-float{position:fixed;right:16px;bottom:16px;z-index:26;display:inline-flex;align-items:center;gap:8px;background:#128C4B;color:#fff;font-weight:700;text-decoration:none;border-radius:999px;padding:14px 20px;box-shadow:0 10px 28px rgba(0,20,60,.35);font-size:.95rem}
+.wa-float:hover{background:#0E7340}
+@media(max-width:900px){.wa-float{bottom:92px;padding:12px 16px}}
 </style>
 
 <header class="top">
@@ -153,11 +163,11 @@ form{display:grid;gap:16px}
     <div class="wrap">
       <div>
         <h1>Cotação de plano de saúde, sem compromisso</h1>
-        <p class="lead">Preencha em 1 minuto e receba opções para o seu perfil direto no WhatsApp.</p>
+        <p class="lead">Preencha em 1 minuto e receba opções para o seu perfil direto no WhatsApp. Trabalhamos com Alice, MedSênior, Porto e Amil, com atendimento em São Paulo e na Grande SP.</p>
         <ul class="ticks">
           <li><span class="leaf" aria-hidden="true"></span><span>Planos individuais, familiares, empresariais e por adesão</span></li>
           <li><span class="leaf" aria-hidden="true"></span><span>Explicamos carência, rede credenciada e coparticipação</span></li>
-          <li><span class="leaf" aria-hidden="true"></span><span>Atendimento direto com um corretor</span></li>
+          <li><span class="leaf" aria-hidden="true"></span><span>Atendimento humano e direto com um corretor, em SP e na Grande SP</span></li>
         </ul>
         <p class="small">Valores e coberturas dependem da operadora e da análise do seu perfil.</p>
       </div>
@@ -199,6 +209,14 @@ form{display:grid;gap:16px}
           <a class="btn wide" id="wa-done" href="https://wa.me/5511994253719" target="_blank" rel="noopener">Continuar no WhatsApp</a>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section class="ops" aria-label="Operadoras trabalhadas">
+    <div class="wrap">
+      <p>Operadoras que cotamos para você:</p>
+      <ul><li>Alice</li><li>MedSênior</li><li>Porto</li><li>Amil</li></ul>
+      <p class="trust">Cotação gratuita e sem compromisso, atendimento humano pelo WhatsApp (11) 99425-3719, em São Paulo e na Grande SP. Condições conforme plano e proposta.</p>
     </div>
   </section>
 
@@ -262,6 +280,7 @@ form{display:grid;gap:16px}
   </div>
 </footer>
 
+<a class="wa-float" href="https://wa.me/5511994253719" target="_blank" rel="noopener" data-wa aria-label="Chamar a Tá Seguros no WhatsApp (11) 99425-3719">WhatsApp (11) 99425-3719</a>
 <div class="sticky"><a class="btn wide" href="#cotacao">Quero minha cotação</a></div>
 
 <script>
