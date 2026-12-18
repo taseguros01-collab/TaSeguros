@@ -1,7 +1,19 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}
+/* op-theme: cores remetendo a Porto (sem uso do logo da operadora) */
+:root{--navy:#002F66;--ink:#001E42;--orange:#0057B8;--amber:#00A3E0;--sand:#D9F0FC;--indigo:#0057B8;--steel:#00A3E0;--mist:#EDF6FD;--line:#BCD9F2;--muted:#33577F}
+.hero{background:linear-gradient(135deg,#002F66 0%,#0057B8 130%)}
+.cta{background:linear-gradient(135deg,#002F66 0%,#0057B8 130%)}
+.btn{color:#fff}
+.btn:hover{background:#002F66;border-color:#002F66;color:#fff}
+.hero p.lead,.cta p{color:#D9F0FC}
+.hero .small{color:#D9F0FC;opacity:.85}
+.op-name{display:inline-block;font-size:clamp(2rem,6vw,3.2rem);font-weight:700;letter-spacing:-.02em;line-height:1;color:#fff;margin-bottom:14px}
+.op-name::after{content:"";display:block;height:6px;border-radius:999px;background:#00A3E0;margin-top:10px}
+.step .n{color:#fff}
+</style>
 <title>Cotação Porto | Tá Seguros</title>
 <!-- Meta Pixel Code -->
 <script>
@@ -162,6 +174,7 @@ form{display:grid;gap:16px}
   <section class="hero on-navy">
     <div class="wrap">
       <div>
+        <span class="op-name">Porto</span>
         <h1>Cotação Porto Saúde com a Tá Seguros</h1>
         <p class="lead">Preencha em 1 minuto e receba a cotação da Porto para o seu perfil direto no WhatsApp, com atendimento humano em São Paulo e na Grande SP.</p>
         <ul class="ticks"><li><span class="leaf" aria-hidden="true"></span><span>Opções para você, sua família ou sua empresa</span></li><li><span class="leaf" aria-hidden="true"></span><span>Explicamos carência, rede credenciada e coparticipação em linguagem simples</span></li><li><span class="leaf" aria-hidden="true"></span><span>Atendimento humano da Tá Seguros, do orçamento ao pós-venda</span></li></ul>
@@ -270,7 +283,7 @@ form{display:grid;gap:16px}
       <a href="https://www.instagram.com/tasegurosoficial/" target="_blank" rel="noopener">Instagram</a>
       <a href="https://www.facebook.com/taseguros" target="_blank" rel="noopener">Facebook</a>
     </nav>
-    <small>A Tá Seguros atua como corretora na intermediação de planos de saúde e odontológicos. Os planos são de responsabilidade das operadoras, cujos registros constam na ANS. Valores, coberturas, redes e carências dependem da operadora, do tipo de contratação e da análise de cada proposta.</small>
+    <small>Página de cotação da Tá Seguros, corretora — não é a página oficial da Porto. A Tá Seguros atua como corretora na intermediação de planos de saúde e odontológicos. Os planos são de responsabilidade das operadoras, cujos registros constam na ANS. Valores, coberturas, redes e carências dependem da operadora, do tipo de contratação e da análise de cada proposta.</small>
     <details class="priv" id="privacidade"><summary>Privacidade e uso dos seus dados</summary><p>Usamos seu nome, telefone, e-mail e cidade apenas para entrar em contato sobre a cotação solicitada e para melhorar nosso atendimento. Não vendemos seus dados. Você pode pedir a correção ou a exclusão deles a qualquer momento pelo WhatsApp (11) 99425-3719.</p></details>
     <small>&copy; 2026 Tá Seguros. Todos os direitos reservados.</small>
   </div>
